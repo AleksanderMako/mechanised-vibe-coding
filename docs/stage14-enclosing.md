@@ -61,8 +61,11 @@ mvc symbols refs -root DIR [-pkg P]... [-no-tests] [-no-generated] [-strict] [-g
 
 3. Without `-group` the text output is as stage 10 rule 37, unchanged, so
    existing callers see no difference.
-4. With `-group` the text output is one block per enclosing declaration,
-   in the order of first appearance in the sorted reference list: a header
+4. With `-group` the text output is one block per run of neighbouring
+   references in the sorted list that share `Package`, `File` and
+   `Enclosing` (two `init` functions in different files are two blocks;
+   two in one file with no other reference between them are not told
+   apart), in list order: a header
    `PACKAGE<TAB>ENCLOSING<TAB>COUNT` (`ENCLOSING` is `-` when empty), then
    each reference of that declaration indented by one tab in the stage 10
    line format, then one empty line between blocks and none after the

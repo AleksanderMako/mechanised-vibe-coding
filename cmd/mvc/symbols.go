@@ -187,8 +187,44 @@ func setupSymbolsDups(flags *flag.FlagSet) func(context.Context, []string) error
 	strict := addStrictFlag(flags)
 	asJSON := addJSONFlag(flags)
 	return func(ctx context.Context, args []string) error {
-		_, _, _, _, _, _ = root, packages, noTests, minStatements, strict, asJSON
-		_ = duplicates.Find
-		return fmt.Errorf("symbols dups: not implemented")
+		if len(args) != 0 {
+			return usageErrorf("unexpected arguments: %v", args)
+		}
+		if *minStatements < 0 {
+			return usageErrorf("-min must not be negative, got %d", *minStatements)
+		}
+		absolute, err := absRoot(*root)
+		if err != nil {
+			return err
+		}
+		options := duplicates.Options{Patterns: *packages, ExcludeTests: *noTests, MinStatements: *minStatements, Strict: *strict, Logf: warn}
+		groups, err := duplicates.Find(ctx, absolute, options)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			if err := printJSON(groups); err != nil {
+				return err
+			}
+		} else {
+			printGroups(groups)
+		}
+		if len(groups) > 0 {
+			return errNegative
+		}
+		return nil
+	}
+}
+
+// printGroups writes one block per group, blocks separated by one empty line (rule 12).
+func printGroups(groups []duplicates.Group) {
+	for index, group := range groups {
+		if index > 0 {
+			fmt.Println()
+		}
+		fmt.Printf("%d\t%d\n", group.Statements, len(group.Ranges))
+		for _, r := range group.Ranges {
+			fmt.Printf("\t%s:%d-%d\t%s\n", r.File, r.StartLine, r.EndLine, r.Function)
+		}
 	}
 }

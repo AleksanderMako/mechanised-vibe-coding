@@ -4,7 +4,8 @@ package duplicates
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"sort"
 )
 
 // Options controls loading and the smallest range reported.
@@ -33,8 +34,59 @@ type Group struct {
 	Ranges     []Range // two or more, sorted by Package, File, StartLine
 }
 
+// defaultMinStatements is the shortest range reported when Options.MinStatements is 0.
+const defaultMinStatements = 3
+
 // Find lists every group of duplicated statement sequences of at least
 // opts.MinStatements statements in the loaded packages, longest first.
 func Find(ctx context.Context, root string, opts Options) ([]Group, error) {
-	return nil, errors.New("duplicates: not implemented")
+	if opts.MinStatements < 0 {
+		return nil, fmt.Errorf("duplicates: MinStatements must not be negative, got %d", opts.MinStatements)
+	}
+	minStatements := opts.MinStatements
+	if minStatements == 0 {
+		minStatements = defaultMinStatements
+	}
+	loaded, err := load(ctx, root, opts)
+	if err != nil {
+		return nil, err
+	}
+	lists, err := collectLists(ctx, loaded, minStatements)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := findGroups(ctx, lists, minStatements)
+	if err != nil {
+		return nil, err
+	}
+	sortGroups(groups)
+	emitLogLines(loaded.logLines, opts.Logf)
+	return groups, nil
+}
+
+// sortGroups orders ranges within each group and then the groups themselves (rule 8).
+func sortGroups(groups []Group) {
+	for _, group := range groups {
+		sort.SliceStable(group.Ranges, func(i, j int) bool { return rangeLess(group.Ranges[i], group.Ranges[j]) })
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		if groups[i].Statements != groups[j].Statements {
+			return groups[i].Statements > groups[j].Statements
+		}
+		return rangeLess(groups[i].Ranges[0], groups[j].Ranges[0])
+	})
+}
+
+// rangeLess orders ranges by Package, File and StartLine, then EndLine to stay deterministic.
+func rangeLess(a, b Range) bool {
+	if a.Package != b.Package {
+		return a.Package < b.Package
+	}
+	if a.File != b.File {
+		return a.File < b.File
+	}
+	if a.StartLine != b.StartLine {
+		return a.StartLine < b.StartLine
+	}
+	return a.EndLine < b.EndLine
 }

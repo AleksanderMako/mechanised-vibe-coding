@@ -35,7 +35,9 @@ options type, one result type and two sentinels; `cmd/mvc` gains an action.
   reassigns at its top level, is not passed in. A write of a field or
   element (`r.Filter.X = v`, `xs[0] = v`) is not a write of the whole
   variable. Such a local is an output under the next definition when it
-  is used after the range.
+  is used after the range. A dead on entry local that is neither read
+  later in the range nor used after it stays an input, since a variable
+  that is only written would not compile in the new function.
 - The **outputs** of a range are the locals that are either declared in the
   range or assigned in the range, and used after the range in the frame
   (any later statement of the same list, or of an enclosing list, or a

@@ -98,3 +98,24 @@ func After() int {
 	one := 1 // ex:after-first
 	return one
 }
+
+// Reset prints a first total, then recomputes it from scratch.
+func Reset(values []int) int {
+	total := len(values)
+	fmt.Println(total)
+	total = 0 // ex:reset-start
+	for _, value := range values {
+		total += value
+	}
+	total *= 2 // ex:reset-end
+	return total
+}
+
+// Accumulate adds the values onto a starting total.
+func Accumulate(values []int) int {
+	total := 10
+	for _, value := range values { // ex:loop-start
+		total += value
+	} // ex:loop-end
+	return total
+}

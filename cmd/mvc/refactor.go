@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -230,8 +233,63 @@ func setupRefactorRemoveField(flags *flag.FlagSet) func(context.Context, []strin
 	root, packages, noBuild, strict, asJSON := addRefactorFlags(flags)
 	plan := flags.Bool("plan", false, "list every use and its action, write nothing")
 	return func(ctx context.Context, args []string) error {
-		_, _, _, _, _, _ = root, packages, noBuild, strict, asJSON, plan
-		_, _ = refactor.PlanRemoveField, refactor.RemoveField
-		return usageErrorf("refactor remove-field: not implemented")
+		if len(args) != 1 {
+			return usageErrorf("want one TYPE.FIELD argument, got %d arguments", len(args))
+		}
+		field, err := symbols.ParseSymbol(args[0])
+		if err != nil {
+			return err
+		}
+		absolute, err := absRoot(*root)
+		if err != nil {
+			return err
+		}
+		options := refactor.Options{Patterns: *packages, NoBuild: *noBuild, Strict: *strict, Logf: warn}
+		if *plan {
+			removal, err := refactor.PlanRemoveField(ctx, absolute, field, options)
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				err = printJSON(removal)
+			} else {
+				printFieldUses(removal.Uses)
+			}
+			if err != nil {
+				return err
+			}
+			if len(removal.Kept()) > 0 {
+				return errNegative
+			}
+			return nil
+		}
+		removal, err := refactor.RemoveField(ctx, absolute, field, options)
+		if errors.Is(err, refactor.ErrFieldRead) {
+			// The kept uses are the result; the error line explains why nothing was written.
+			if *asJSON {
+				if jsonErr := printJSON(removal); jsonErr != nil {
+					return jsonErr
+				}
+			} else {
+				printFieldUses(removal.Kept())
+			}
+			fmt.Fprintln(os.Stderr, "mvc: "+oneLine(err.Error()))
+			return errNegative
+		}
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(removal)
+		}
+		printLines(removal.Written)
+		return nil
+	}
+}
+
+// printFieldUses prints FILE:LINE:COL, ACTION, REASON and CONTEXT separated by tabs, one use per line.
+func printFieldUses(uses []refactor.FieldUse) {
+	for _, use := range uses {
+		fmt.Printf("%s:%d:%d\t%s\t%s\t%s\n", use.File, use.Line, use.Column, use.Action, use.Reason, use.Context)
 	}
 }

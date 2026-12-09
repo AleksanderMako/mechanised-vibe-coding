@@ -3,8 +3,10 @@ package refactor
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -167,7 +169,7 @@ func functionText(r *extractRange, flow *rangeFlow, name string, qualifier types
 			if flow.returnedMode() {
 				// An output declared after this return does not exist yet; its zero value stands in (rule 7).
 				for _, output := range flow.outputs {
-					if !flow.assigned[output] && ret.Pos() < flow.at[output] {
+					if (!flow.assigned[output] || flow.dead[output] != 0) && ret.Pos() < flow.at[output] {
 						prefix = append(prefix, zeroValue(output.Type(), qualifier))
 					} else {
 						prefix = append(prefix, output.Name())
@@ -241,6 +243,17 @@ func functionText(r *extractRange, flow *rangeFlow, name string, qualifier types
 		builder.WriteString(" (" + strings.Join(resultTypes, ", ") + ")")
 	}
 	builder.WriteString(" {\n\t")
+	// A variable overwritten before it is read is no parameter, so a plain assignment needs it declared.
+	var undeclared []types.Object
+	for object, tok := range flow.dead {
+		if tok == token.ASSIGN {
+			undeclared = append(undeclared, object)
+		}
+	}
+	slices.SortFunc(undeclared, func(a, b types.Object) int { return int(flow.at[a]) - int(flow.at[b]) })
+	for _, object := range undeclared {
+		builder.WriteString("var " + object.Name() + " " + typeText(object.Type(), qualifier) + "\n\t")
+	}
 	builder.Write(body)
 	builder.WriteString("\n")
 	if len(trailing) > 0 && !isTerminating(r.list.stmts[r.last]) {

@@ -110,3 +110,13 @@ func FindFirst(ctx context.Context, text string) (*Result, error) {
 	first := strings.Join(eligible, ",") // ex:late-string-end
 	return &Result{E: []string{first}, C: len(eligible)}, nil
 }
+
+// FindNamed assigns its named result err in the range's first statement.
+func FindNamed(ctx context.Context, text string) (result *Result, err error) {
+	eligible, err := find(ctx, text) // ex:named-err-start
+	if err != nil {
+		return nil, err
+	} // ex:named-err-end
+	result = &Result{E: eligible, C: count(eligible)}
+	return result, nil
+}

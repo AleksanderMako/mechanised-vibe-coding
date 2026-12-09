@@ -864,3 +864,68 @@ func TestExtractEarlyReturnBeforeOutputDeclaration(t *testing.T) {
 		})
 	}
 }
+
+// Inputs definition and rule 7: a named result err that the range's first statement assigns is dead on entry, so it is no input.
+func TestExtractNamedResultWrittenFirstIsNoInput(t *testing.T) {
+	root := copyFixture(t, extractFixture)
+	before := readTree(t, root)
+	const file = "returns/returns.go"
+
+	extracted := mustExtract(t, root, file, "named-err-start", "named-err-end", "findEligible", refactor.ExtractOptions{})
+
+	assertExtracted(t, root, before, extracted, refactor.Extracted{
+		Function: "findEligible", Inputs: []string{"ctx", "text"}, Outputs: []string{"eligible"}, Replaced: 1,
+	}, []string{file})
+	assertModuleBuilds(t, root)
+	assertNewFunction(t, root, file, "FindNamed", "findEligible",
+		[]string{"ctx context.Context", "text string"}, []string{"[]string", "bool", "*Result", "error"})
+	assertFuncContains(t, root, file, "FindNamed",
+		`eligible, returned, result, err := findEligible(ctx, text)
+		if returned {
+			return result, err
+		}
+		result = &Result{E: eligible, C: count(eligible)}`)
+	assertFuncContains(t, root, file, "findEligible",
+		"eligible, err := find(ctx, text)",
+		"if err != nil { return eligible, true, nil, err }",
+		"return eligible, false, nil, nil")
+}
+
+// Inputs definition: a local the range fully reassigns before reading is no input but an output when used after.
+func TestExtractFullyReassignedLocalIsOutputNotInput(t *testing.T) {
+	root := copyFixture(t, extractFixture)
+	before := readTree(t, root)
+	const file = "basic/basic.go"
+
+	extracted := mustExtract(t, root, file, "reset-start", "reset-end", "sumAgain", refactor.ExtractOptions{})
+
+	assertExtracted(t, root, before, extracted, refactor.Extracted{
+		Function: "sumAgain", Inputs: []string{"values"}, Outputs: []string{"total"}, Replaced: 1,
+	}, []string{file})
+	assertModuleBuilds(t, root)
+	assertNewFunction(t, root, file, "Reset", "sumAgain", []string{"values []int"}, []string{"int"})
+	assertFuncContains(t, root, file, "Reset",
+		`fmt.Println(total)
+		total = sumAgain(values)
+		return total`)
+	assertFuncContains(t, root, file, "sumAgain", "total = 0", "total += value", "total *= 2")
+}
+
+// Inputs definition: a write inside a loop of the range reads what an earlier iteration wrote, so the local is an input.
+func TestExtractLoopCarriedLocalIsInput(t *testing.T) {
+	root := copyFixture(t, extractFixture)
+	before := readTree(t, root)
+	const file = "basic/basic.go"
+
+	extracted := mustExtract(t, root, file, "loop-start", "loop-end", "addAll", refactor.ExtractOptions{})
+
+	assertExtracted(t, root, before, extracted, refactor.Extracted{
+		Function: "addAll", Inputs: []string{"values", "total"}, Outputs: []string{"total"}, Replaced: 1,
+	}, []string{file})
+	assertModuleBuilds(t, root)
+	assertNewFunction(t, root, file, "Accumulate", "addAll", []string{"values []int", "total int"}, []string{"int"})
+	assertFuncContains(t, root, file, "Accumulate",
+		`total := 10
+		total = addAll(values, total)
+		return total`)
+}

@@ -18,6 +18,9 @@ type rangeFlow struct {
 	direct   bool                       // the range ends in a return and has no outputs: return the call directly
 	assigned map[types.Object]bool      // locals declared before the range that it assigns
 	at       map[types.Object]token.Pos // declaration or first assignment inside the range
+	// dead holds the locals declared before the range that it overwrites before reading;
+	// the value is the token of the overwriting statement, DEFINE when it redeclares them itself.
+	dead map[types.Object]token.Token
 }
 
 // returnedMode reports whether the call needs the returned flag (rule 7).
@@ -118,7 +121,7 @@ func analyze(r *extractRange) (*rangeFlow, error) {
 	holder := r.holder()
 	start, end := r.start(), r.end()
 	refs := references(info, holder)
-	flow := &rangeFlow{results: r.frameSignature().Results(), assigned: map[types.Object]bool{}}
+	flow := &rangeFlow{results: r.frameSignature().Results(), assigned: map[types.Object]bool{}, dead: map[types.Object]token.Token{}}
 
 	firstUse := map[types.Object]token.Pos{}
 	for object, positions := range refs {
@@ -133,7 +136,11 @@ func analyze(r *extractRange) (*rangeFlow, error) {
 			}
 		}
 	}
-	for object := range firstUse {
+	for object, pos := range firstUse {
+		if tok, isDead := deadOnEntry(r, object, pos); isDead {
+			flow.dead[object] = tok
+			continue
+		}
 		flow.inputs = append(flow.inputs, object)
 	}
 	slices.SortFunc(flow.inputs, func(a, b types.Object) int { return int(firstUse[a]) - int(firstUse[b]) })
@@ -199,6 +206,15 @@ func analyze(r *extractRange) (*rangeFlow, error) {
 		}
 	}
 	slices.SortFunc(flow.outputs, func(a, b types.Object) int { return int(introduced[a]) - int(introduced[b]) })
+	// A dead-on-entry variable that is neither an output nor read later in the range would be declared
+	// and not used in the new function, so it stays a plain parameter.
+	for object := range flow.dead {
+		if !slices.Contains(flow.outputs, object) && !readInRange(r, refs[object], object) {
+			delete(flow.dead, object)
+			flow.inputs = append(flow.inputs, object)
+		}
+	}
+	slices.SortFunc(flow.inputs, func(a, b types.Object) int { return int(firstUse[a]) - int(firstUse[b]) })
 
 	inspectOutsideLiterals(r.stmts(), func(node ast.Node) bool {
 		if ret, isReturn := node.(*ast.ReturnStmt); isReturn {
@@ -513,4 +529,66 @@ func checkGeneric(r *extractRange) error {
 	}
 	position := r.pkg.Fset.Position(holder.Pos())
 	return fmt.Errorf("refactor: %s:%d: line %d: %s is generic: %w", position.Filename, position.Line, position.Line, holder.Name.Name, ErrCannotExtract)
+}
+
+// deadOnEntry reports whether the first occurrence of object in the range, at pos, is a plain
+// assignment of the whole variable by a top level statement of the range that does not also read it.
+// Such a value is overwritten on every path before any read, so it is not an input. Only a top level
+// statement always runs, which also keeps a write inside a loop of the range from counting.
+func deadOnEntry(r *extractRange, object types.Object, pos token.Pos) (token.Token, bool) {
+	info := r.pkg.TypesInfo
+	for _, statement := range r.stmts() {
+		if pos < statement.Pos() || pos >= statement.End() {
+			continue
+		}
+		assign, isAssign := statement.(*ast.AssignStmt)
+		if !isAssign || (assign.Tok != token.ASSIGN && assign.Tok != token.DEFINE) {
+			return 0, false
+		}
+		writes := false
+		for _, lhs := range assign.Lhs {
+			if ident, isIdent := lhs.(*ast.Ident); isIdent && ident.Pos() == pos && info.Uses[ident] == object {
+				writes = true
+			}
+		}
+		if !writes {
+			return 0, false
+		}
+		read := false
+		for _, rhs := range assign.Rhs {
+			ast.Inspect(rhs, func(node ast.Node) bool {
+				if ident, isIdent := node.(*ast.Ident); isIdent && info.Uses[ident] == object {
+					read = true
+				}
+				return !read
+			})
+		}
+		return assign.Tok, !read
+	}
+	return 0, false
+}
+
+// readInRange reports whether object is referenced in the range other than as the plain left hand
+// side of an assignment.
+func readInRange(r *extractRange, positions []token.Pos, object types.Object) bool {
+	info := r.pkg.TypesInfo
+	writes := map[token.Pos]bool{}
+	for _, statement := range r.stmts() {
+		ast.Inspect(statement, func(node ast.Node) bool {
+			if assign, isAssign := node.(*ast.AssignStmt); isAssign && (assign.Tok == token.ASSIGN || assign.Tok == token.DEFINE) {
+				for _, lhs := range assign.Lhs {
+					if ident, isIdent := lhs.(*ast.Ident); isIdent && info.Uses[ident] == object {
+						writes[ident.Pos()] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	for _, pos := range positions {
+		if pos >= r.start() && pos < r.end() && !writes[pos] {
+			return true
+		}
+	}
+	return false
 }

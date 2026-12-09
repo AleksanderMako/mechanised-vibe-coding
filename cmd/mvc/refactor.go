@@ -311,8 +311,57 @@ func setupRefactorSignature(flags *flag.FlagSet) func(context.Context, []string)
 	at := flags.Int("at", -1, "index `N` of the added parameter; -1 appends")
 	remove := flags.String("remove", "", "`NAME` of the parameter to remove")
 	return func(ctx context.Context, args []string) error {
-		_, _, _, _, _, _, _, _ = root, packages, noBuild, strict, asJSON, add, at, remove
-		_, _ = refactor.AddParameter, refactor.RemoveParameter
-		return usageErrorf("refactor signature: not implemented")
+		given := map[string]bool{}
+		flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if given["add"] == given["remove"] {
+			return usageErrorf("want exactly one of -add and -remove")
+		}
+		if given["remove"] && given["at"] {
+			return usageErrorf("-at only applies to -add")
+		}
+		if len(args) != 1 {
+			return usageErrorf("want one SYMBOL argument, got %d arguments", len(args))
+		}
+		var param refactor.Parameter
+		if given["add"] {
+			parsed, err := parseParameter(*add)
+			if err != nil {
+				return err
+			}
+			param = parsed
+		}
+		symbol, err := symbols.ParseSymbol(args[0])
+		if err != nil {
+			return err
+		}
+		absolute, err := absRoot(*root)
+		if err != nil {
+			return err
+		}
+		options := refactor.Options{Patterns: *packages, NoBuild: *noBuild, Strict: *strict, Logf: warn}
+		var written []string
+		if given["add"] {
+			written, err = refactor.AddParameter(ctx, absolute, symbol, param, *at, options)
+		} else {
+			written, err = refactor.RemoveParameter(ctx, absolute, symbol, *remove, options)
+		}
+		if err != nil {
+			return err
+		}
+		return printWritten(written, *asJSON)
 	}
+}
+
+// parseParameter splits NAME:TYPE=DEFAULT at the first colon and the first "=" after it,
+// so a default may contain "=" while a type may not.
+func parseParameter(spec string) (refactor.Parameter, error) {
+	name, rest, hasColon := strings.Cut(spec, ":")
+	if !hasColon {
+		return refactor.Parameter{}, usageErrorf("want -add NAME:TYPE=DEFAULT, %q has no colon", spec)
+	}
+	typeText, defaultText, hasEquals := strings.Cut(rest, "=")
+	if !hasEquals {
+		return refactor.Parameter{}, usageErrorf("want -add NAME:TYPE=DEFAULT, %q has no = after the type", spec)
+	}
+	return refactor.Parameter{Name: name, Type: typeText, Default: defaultText}, nil
 }

@@ -63,6 +63,17 @@ are printed in the -plan format, exit 1. With -json the refactor.FieldRemoval.` 
 			setup: setupRefactorRemoveField,
 		},
 		{
+			name:     "signature",
+			synopsis: "-root DIR [-pkg P]... [-no-build] [-strict] [-json] (-add NAME:TYPE=DEFAULT [-at N] | -remove NAME) SYMBOL",
+			help: `Changes the parameter list of function or method SYMBOL and every call
+site. -add NAME:TYPE=DEFAULT inserts parameter NAME of type TYPE at index N
+(-at, default -1: append) and passes DEFAULT at every call, qualified for
+other packages. -remove NAME drops a parameter the body does not use and its
+argument at every call; an argument with side effects stops the change.
+Function values and interface methods are not supported.` + refactorHelpSuffix,
+			setup: setupRefactorSignature,
+		},
+		{
 			name:     "demethodize",
 			synopsis: "-root DIR [-pkg P]... [-no-build] [-strict] [-json] TYPE.METHOD [NEWNAME]",
 			help: `Turns method TYPE.METHOD (written import/path.Type.Method) into a package
@@ -291,5 +302,17 @@ func setupRefactorRemoveField(flags *flag.FlagSet) func(context.Context, []strin
 func printFieldUses(uses []refactor.FieldUse) {
 	for _, use := range uses {
 		fmt.Printf("%s:%d:%d\t%s\t%s\t%s\n", use.File, use.Line, use.Column, use.Action, use.Reason, use.Context)
+	}
+}
+
+func setupRefactorSignature(flags *flag.FlagSet) func(context.Context, []string) error {
+	root, packages, noBuild, strict, asJSON := addRefactorFlags(flags)
+	add := flags.String("add", "", "parameter to add as `NAME:TYPE=DEFAULT`")
+	at := flags.Int("at", -1, "index `N` of the added parameter; -1 appends")
+	remove := flags.String("remove", "", "`NAME` of the parameter to remove")
+	return func(ctx context.Context, args []string) error {
+		_, _, _, _, _, _, _, _ = root, packages, noBuild, strict, asJSON, add, at, remove
+		_, _ = refactor.AddParameter, refactor.RemoveParameter
+		return usageErrorf("refactor signature: not implemented")
 	}
 }

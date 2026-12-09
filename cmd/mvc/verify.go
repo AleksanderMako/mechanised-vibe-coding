@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/AleksanderMako/mechanised-vibe-coding/verify"
@@ -36,6 +37,19 @@ failed. Any failure exits 1; with -json the verify.FlakeReport, still exit 1.`,
 			help: `Lists the package patterns of .go files changed against HEAD, one per line.
 With -json a JSON array of strings.`,
 			setup: setupVerifyChanged,
+		},
+		{
+			name:     "affected",
+			synopsis: "-root DIR [-base REV] [-pkg P]... [-race] [-run] [-json]",
+			help: `Lists the top level declarations whose text changed in the working tree
+against REV (default HEAD), as changed<TAB>import/path.Name or
+deleted<TAB>import/path.Name, then every test function that reaches one of
+them through identifier references, as test<TAB>./dir<TAB>TestName<TAB>REACHES.
+Reachability is static: a call through an interface method is not followed.
+-run runs exactly those tests per package with go test -run and prints
+tests<TAB>OK|FAIL<TAB>N, then the go test output when a run failed, exit 1.
+With -json the verify.AffectedReport.`,
+			setup: setupVerifyAffected,
 		},
 		{
 			name:     "vendor",
@@ -198,5 +212,72 @@ func setupVerifyVendor(flags *flag.FlagSet) func(context.Context, []string) erro
 			fmt.Println("unchanged")
 		}
 		return nil
+	}
+}
+
+func setupVerifyAffected(flags *flag.FlagSet) func(context.Context, []string) error {
+	root := addRootFlag(flags)
+	base := flags.String("base", "", "git revision `REV` to compare against; empty means HEAD")
+	packages := addPackagesFlag(flags)
+	race := flags.Bool("race", false, "pass -race to go test")
+	run := flags.Bool("run", false, "run the affected tests")
+	asJSON := addJSONFlag(flags)
+	return func(ctx context.Context, args []string) error {
+		if len(args) != 0 {
+			return usageErrorf("unexpected arguments: %v", args)
+		}
+		absolute, err := absRoot(*root)
+		if err != nil {
+			return err
+		}
+		report, err := verify.Affected(ctx, verify.AffectedOptions{
+			Root:     absolute,
+			Base:     *base,
+			Patterns: *packages,
+			Race:     *race,
+			Run:      *run,
+		})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			if err := printJSON(report); err != nil {
+				return err
+			}
+		} else {
+			printAffected(report, *run)
+		}
+		if *run && !report.OK {
+			return errNegative
+		}
+		return nil
+	}
+}
+
+// printAffected prints the changed declarations, the affected tests and, after a run, its outcome.
+func printAffected(report verify.AffectedReport, ran bool) {
+	for _, changed := range report.Changed {
+		kind := "changed"
+		if changed.Deleted {
+			kind = "deleted"
+		}
+		fmt.Printf("%s\t%s.%s\n", kind, changed.Package, changed.Name)
+	}
+	for _, test := range report.Tests {
+		fmt.Printf("test\t%s\t%s\t%s\n", test.Package, test.Name, strings.Join(test.Reaches, ","))
+	}
+	if !ran {
+		return
+	}
+	status, count := "OK", 0
+	if !report.OK {
+		status = "FAIL"
+	}
+	if report.Ran {
+		count = len(report.Tests)
+	}
+	fmt.Printf("tests\t%s\t%d\n", status, count)
+	if !report.OK {
+		printVerbatim(report.Output)
 	}
 }

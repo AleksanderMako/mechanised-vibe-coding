@@ -129,15 +129,70 @@ func makeReference(loaded *loadResult, pkg *packages.Package, ident *ast.Ident, 
 		context = strings.TrimSpace(string(lines[position.Line-1]))
 	}
 	return &Reference{
-		Package: pkg.PkgPath,
-		File:    position.Filename,
-		Line:    position.Line,
-		Column:  position.Column,
-		Kind:    classify(ident, use.object, parents),
-		Test:    strings.HasSuffix(position.Filename, "_test.go"),
-		Context: context,
-		Symbol:  use.symbol,
+		Package:   pkg.PkgPath,
+		File:      position.Filename,
+		Line:      position.Line,
+		Column:    position.Column,
+		Kind:      classify(ident, use.object, parents),
+		Test:      strings.HasSuffix(position.Filename, "_test.go"),
+		Context:   context,
+		Symbol:    use.symbol,
+		Enclosing: enclosingName(parents),
 	}, nil
+}
+
+// enclosingName names the top level declaration among parents, which start at the *ast.File:
+// "Name" or "Type.Method" for a function, the spec's (first) name inside a var, const or type
+// declaration, and "" anywhere else.
+func enclosingName(parents []ast.Node) string {
+	if len(parents) < 2 {
+		return ""
+	}
+	switch declaration := parents[1].(type) {
+	case *ast.FuncDecl:
+		return funcDeclName(declaration)
+	case *ast.GenDecl:
+		if len(parents) < 3 {
+			return ""
+		}
+		switch spec := parents[2].(type) {
+		case *ast.ValueSpec:
+			if len(spec.Names) > 0 {
+				return spec.Names[0].Name
+			}
+		case *ast.TypeSpec:
+			return spec.Name.Name
+		}
+	}
+	return ""
+}
+
+// funcDeclName gives "Name" for a function and "Type.Method" for a method, the receiver's
+// base type name stripped of pointer and type parameters.
+func funcDeclName(function *ast.FuncDecl) string {
+	if function.Recv == nil || len(function.Recv.List) == 0 {
+		return function.Name.Name
+	}
+	receiverType := function.Recv.List[0].Type
+	for {
+		switch typed := receiverType.(type) {
+		case *ast.StarExpr:
+			receiverType = typed.X
+			continue
+		case *ast.ParenExpr:
+			receiverType = typed.X
+			continue
+		case *ast.IndexExpr:
+			receiverType = typed.X
+			continue
+		case *ast.IndexListExpr:
+			receiverType = typed.X
+			continue
+		case *ast.Ident:
+			return typed.Name + "." + function.Name.Name
+		}
+		return function.Name.Name
+	}
 }
 
 // linesOf reads a file once and keeps its lines for later references in it.

@@ -25,6 +25,12 @@ about Go modules and git, nothing about any one project.
 | 8     | `cmd/mvc`   | One command, one subcommand per package.                                     |
 | 9     | tolerance   | Broken packages no longer block `symbols`, `refactor` and `dead`; `-strict` restores the old behaviour. |
 | 10    | method sets | `symbols refs` takes several symbols and `Type.*` for a method set; references say which declaration they use and whether their file is generated, `-no-generated` drops those. |
+| 11    | `duplicates` | Statement sequences repeated across functions, local names ignored, everything else resolved: `symbols dups`. |
+| 12    | extract     | `refactor extract FILE:START-END NAME`: lift a statement range into a function with computed parameters, results and early returns; `-all` replaces every range of the same shape. |
+| 13    | remove field | `refactor remove-field [-plan] Type.Field`: delete a struct field and every write to it, list every read that stops it. |
+| 14    | enclosing   | Every reference names the top level declaration holding it; `symbols refs -group` prints them per function. |
+| 15    | signature   | `refactor signature -add NAME:TYPE=DEFAULT | -remove NAME SYMBOL`: add a parameter with a default at every call, or drop an unused one. |
+| 16    | affected    | `verify affected [-base REV] [-run]`: the declarations whose text changed and the tests that reach them through static references, run exactly those. |
 ## Usage
 
 ```sh
@@ -44,6 +50,14 @@ mvc symbols refs -no-generated 'example.com/m/db.DB.*' 'example.com/m/db.Tx.*'
 
 # functions the working tree orphaned compared to main
 mvc dead orphaned main
+
+# the twelve statement prefix two functions share, then lift it into one helper
+mvc symbols dups -root . -pkg ./lib/foo -min 8
+mvc refactor extract -root . -pkg ./lib/foo -all lib/foo/foo.go:40-52 openSession
+
+# what stands in the way of deleting a field, then the tests a change touches
+mvc refactor remove-field -root . -plan example.com/m/lib.Request.Legacy
+mvc verify affected -root . -base main -run
 ```
 
 `mvc` alone lists the groups, `mvc <group>` its actions and

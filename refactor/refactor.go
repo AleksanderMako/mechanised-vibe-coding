@@ -1,6 +1,7 @@
 // Package refactor rewrites Go source with type information: rename, move to
-// another package, and turn an unused-receiver method into a function. Every
-// operation rewrites all references, writes all or nothing, and builds.
+// another package, turn an unused-receiver method into a function, and extract
+// statements into a new function. Every operation rewrites all references,
+// writes all or nothing, and builds.
 package refactor
 
 import (

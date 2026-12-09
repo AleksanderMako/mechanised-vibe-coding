@@ -27,14 +27,15 @@ options type, one result type and two sentinels; `cmd/mvc` gains an action.
 - The **inputs** of a range are the locals declared before the range (in
   the frame or an enclosing block, parameters, results and receiver
   included) that the range reads or writes, in order of first occurrence
-  in the source text of the range. A local that the range writes before
-  any read of it in the range is dead on entry and is not an input (a
-  named result `err` that the range's first statement assigns, or a
-  variable the range fully reassigns, is not passed in); such a local is
-  an output under the next definition when it is used after the range.
-  A read inside a loop body in the range counts as a read before the
-  write when the write is in the same loop, since a later iteration reads
-  what an earlier one wrote.
+  in the source text of the range. A local is dead on entry, and so not an
+  input, when a statement of the range's own statement list (not inside a
+  nested block, where the write may not happen on every path) writes the
+  whole variable before any read of it in the range: a named result `err`
+  that the range's first statement assigns, or a variable the range
+  reassigns at its top level, is not passed in. A write of a field or
+  element (`r.Filter.X = v`, `xs[0] = v`) is not a write of the whole
+  variable. Such a local is an output under the next definition when it
+  is used after the range.
 - The **outputs** of a range are the locals that are either declared in the
   range or assigned in the range, and used after the range in the frame
   (any later statement of the same list, or of an enclosing list, or a

@@ -29,15 +29,20 @@ func zeroValue(t types.Type, qualifier types.Qualifier) string {
 	t = types.Default(t)
 	switch underlying := t.Underlying().(type) {
 	case *types.Basic:
+		value := "nil"
 		switch {
 		case underlying.Info()&types.IsBoolean != 0:
-			return "false"
+			value = "false"
 		case underlying.Info()&types.IsString != 0:
-			return `""`
+			value = `""`
 		case underlying.Info()&types.IsNumeric != 0:
-			return "0"
+			value = "0"
 		}
-		return "nil"
+		// A named type over a basic one keeps its type through a conversion.
+		if _, isBasic := types.Unalias(t).(*types.Basic); !isBasic && value != "nil" {
+			return typeText(t, qualifier) + "(" + value + ")"
+		}
+		return value
 	case *types.Struct, *types.Array:
 		return typeText(t, qualifier) + "{}"
 	}
@@ -160,7 +165,15 @@ func functionText(r *extractRange, flow *rangeFlow, name string, qualifier types
 		for _, ret := range flow.returns {
 			var prefix []string
 			if flow.returnedMode() {
-				prefix = append(clonedStrings(outputs), "true")
+				// An output declared after this return does not exist yet; its zero value stands in (rule 7).
+				for _, output := range flow.outputs {
+					if !flow.assigned[output] && ret.Pos() < flow.at[output] {
+						prefix = append(prefix, zeroValue(output.Type(), qualifier))
+					} else {
+						prefix = append(prefix, output.Name())
+					}
+				}
+				prefix = append(prefix, "true")
 			}
 			if len(ret.Results) == 0 {
 				values := append(prefix, names(namedResults(r.frameSignature()))...)

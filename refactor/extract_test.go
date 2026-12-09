@@ -814,3 +814,53 @@ func TestExtractNoBuildSkipsTheBuild(t *testing.T) {
 	assertFuncContains(t, root, file, "TestValue", "base := doubled()")
 	assertNewFunction(t, root, file, "TestValue", "doubled", nil, []string{"int"})
 }
+
+// Rules 3 and 7: a frame return before an output is declared is extractable; it returns the zero value of each output not yet declared.
+func TestExtractEarlyReturnBeforeOutputDeclaration(t *testing.T) {
+	const file = "returns/returns.go"
+	cases := []struct {
+		name       string
+		holder     string
+		marker     string
+		late       string // the output declared after the early return
+		lateType   string
+		lateZero   string
+		lateSource string // the moved declaration of the late output
+	}{
+		{"int", "FindCount", "late-int", "counts", "int", "0", "counts := count(eligible)"},
+		{"slice", "FindUpper", "late-slice", "upper", "[]string", "nil", "upper := strings.Fields(strings.ToUpper(text))"},
+		{"string", "FindFirst", "late-string", "first", "string", `""`, `first := strings.Join(eligible, ",")`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			root := copyFixture(t, extractFixture)
+			before := readTree(t, root)
+
+			extracted, err := runExtract(t, root, file, testCase.marker+"-start", testCase.marker+"-end", "lookUp", refactor.ExtractOptions{})
+			if errors.Is(err, refactor.ErrCannotExtract) {
+				t.Fatalf("a return before an output's declaration must be extractable, got %v", err)
+			}
+			if err != nil {
+				t.Fatalf("Extract: %v", err)
+			}
+
+			assertExtracted(t, root, before, extracted, refactor.Extracted{
+				Function: "lookUp", Inputs: []string{"ctx", "text"}, Outputs: []string{"eligible", testCase.late}, Replaced: 1,
+			}, []string{file})
+			assertModuleBuilds(t, root)
+			assertNewFunction(t, root, file, testCase.holder, "lookUp",
+				[]string{"ctx context.Context", "text string"},
+				[]string{"[]string", testCase.lateType, "bool", "*Result", "error"})
+			assertFuncContains(t, root, file, testCase.holder,
+				"eligible, "+testCase.late+`, returned, r0, r1 := lookUp(ctx, text)
+				if returned {
+					return r0, r1
+				}`)
+			assertFuncContains(t, root, file, "lookUp",
+				"eligible, err := find(ctx, text)",
+				`if err != nil { return eligible, `+testCase.lateZero+`, true, nil, fmt.Errorf("wrap: %w", err) }`,
+				testCase.lateSource,
+				"return eligible, "+testCase.late+", false, nil, nil")
+		})
+	}
+}

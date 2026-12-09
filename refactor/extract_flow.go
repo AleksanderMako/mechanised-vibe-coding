@@ -498,16 +498,6 @@ func checkFlow(r *extractRange, flow *rangeFlow) error {
 	if shadowName != "" {
 		return fail(shadowPos, shadowName+" is read before the range redeclares it")
 	}
-	// Rule 3: a return before an output is declared could not hand the output back.
-	if flow.returnedMode() {
-		for _, ret := range flow.returns {
-			for _, output := range flow.outputs {
-				if !flow.assigned[output] && ret.Pos() < flow.at[output] {
-					return fail(ret.Pos(), "a return before the declaration of output "+output.Name())
-				}
-			}
-		}
-	}
 	return nil
 }
 

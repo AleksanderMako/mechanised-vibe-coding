@@ -30,6 +30,20 @@ var refactorGroup = group{
 			setup:    setupRefactorMove,
 		},
 		{
+			name:     "extract",
+			synopsis: "-root DIR [-pkg P]... [-all] [-no-build] [-strict] [-json] FILE:START-END NEWNAME",
+			help: `Moves the whole statements of FILE between lines START and END (FILE:LINE
+for one line) into a new package level function NEWNAME declared after the
+function they came from, and replaces them with a call. Parameters are the
+variables the range reads from its function, results are the variables it
+defines or changes that are used afterwards; a return inside the range adds a
+"returned" bool and the function's results. -all replaces every other range of
+the package with the same shape (see "symbols dups") by the same call.
+Prints the signature with names only, then "replaced N", then the written
+files. With -json the refactor.Extracted.` + refactorHelpSuffix,
+			setup: setupRefactorExtract,
+		},
+		{
 			name:     "demethodize",
 			synopsis: "-root DIR [-pkg P]... [-no-build] [-strict] [-json] TYPE.METHOD [NEWNAME]",
 			help: `Turns method TYPE.METHOD (written import/path.Type.Method) into a package
@@ -138,5 +152,15 @@ func setupRefactorDemethodize(flags *flag.FlagSet) func(context.Context, []strin
 			return err
 		}
 		return printWritten(written, *asJSON)
+	}
+}
+
+func setupRefactorExtract(flags *flag.FlagSet) func(context.Context, []string) error {
+	root, packages, noBuild, strict, asJSON := addRefactorFlags(flags)
+	all := flags.Bool("all", false, "also replace every match of the range in the package")
+	return func(ctx context.Context, args []string) error {
+		_, _, _, _, _, _ = root, packages, noBuild, strict, asJSON, all
+		_ = refactor.Extract
+		return usageErrorf("refactor extract: not implemented")
 	}
 }

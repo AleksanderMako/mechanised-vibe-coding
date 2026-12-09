@@ -179,13 +179,13 @@ func shapeKey(list *statementList, start, length int) string {
 	var builder strings.Builder
 	for index := start; index < start+length; index++ {
 		for _, piece := range list.tokens[index] {
-			if piece.local == nil {
-				builder.WriteString(piece.text)
+			if piece.Local == nil {
+				builder.WriteString(piece.Text)
 			} else {
-				number, known := numbers[piece.local]
+				number, known := numbers[piece.Local]
 				if !known {
 					number = len(numbers)
-					numbers[piece.local] = number
+					numbers[piece.Local] = number
 				}
 				builder.WriteString("_" + strconv.Itoa(number))
 			}

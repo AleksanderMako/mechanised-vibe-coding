@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"flag"
+	"strconv"
+	"strings"
 
 	"github.com/AleksanderMako/mechanised-vibe-coding/refactor"
 	"github.com/AleksanderMako/mechanised-vibe-coding/symbols"
@@ -159,8 +161,53 @@ func setupRefactorExtract(flags *flag.FlagSet) func(context.Context, []string) e
 	root, packages, noBuild, strict, asJSON := addRefactorFlags(flags)
 	all := flags.Bool("all", false, "also replace every match of the range in the package")
 	return func(ctx context.Context, args []string) error {
-		_, _, _, _, _, _ = root, packages, noBuild, strict, asJSON, all
-		_ = refactor.Extract
-		return usageErrorf("refactor extract: not implemented")
+		if len(args) != 2 {
+			return usageErrorf("want FILE:START-END and NEWNAME, got %d arguments", len(args))
+		}
+		file, startLine, endLine, err := parseLineSpan(args[0])
+		if err != nil {
+			return err
+		}
+		absolute, err := absRoot(*root)
+		if err != nil {
+			return err
+		}
+		options := refactor.ExtractOptions{
+			Options: refactor.Options{Patterns: *packages, NoBuild: *noBuild, Strict: *strict, Logf: warn},
+			All:     *all,
+		}
+		extracted, err := refactor.Extract(ctx, absolute, file, startLine, endLine, args[1], options)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(extracted)
+		}
+		signature := "func " + extracted.Function + "(" + strings.Join(extracted.Inputs, ", ") + ")"
+		if len(extracted.Outputs) > 0 {
+			signature += " (" + strings.Join(extracted.Outputs, ", ") + ")"
+		}
+		printLines([]string{signature, "replaced " + strconv.Itoa(extracted.Replaced)})
+		printLines(extracted.Written)
+		return nil
 	}
+}
+
+// parseLineSpan splits FILE:START-END or FILE:LINE; a reversed span is left for Extract to reject.
+func parseLineSpan(arg string) (string, int, int, error) {
+	colon := strings.LastIndex(arg, ":")
+	if colon <= 0 {
+		return "", 0, 0, usageErrorf("want FILE:START-END or FILE:LINE, got %q", arg)
+	}
+	file, span := arg[:colon], arg[colon+1:]
+	startText, endText, isSpan := strings.Cut(span, "-")
+	if !isSpan {
+		endText = startText
+	}
+	startLine, startErr := strconv.Atoi(startText)
+	endLine, endErr := strconv.Atoi(endText)
+	if startErr != nil || endErr != nil || startText == "" || startText[0] == '+' || endText[0] == '+' {
+		return "", 0, 0, usageErrorf("want numeric lines in %q", arg)
+	}
+	return file, startLine, endLine, nil
 }

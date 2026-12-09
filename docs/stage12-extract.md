@@ -26,7 +26,10 @@ options type, one result type and two sentinels; `cmd/mvc` gains an action.
 - A **local** is a local object of the holder as stage 11 defines it.
 - The **inputs** of a range are the locals declared before the range (in
   the frame or an enclosing block, parameters, results and receiver
-  included) that the range reads or writes, in order of first use.
+  included) that the range reads or writes, in order of first occurrence
+  in the source text of the range (the left hand side of an assignment
+  comes before its right hand side). A local that the range writes before
+  reading is still an input.
 - The **outputs** of a range are the locals that are either declared in the
   range or assigned in the range, and used after the range in the frame
   (any later statement of the same list, or of an enclosing list, or a
@@ -88,21 +91,32 @@ logged as `refactor: ignoring package %s: %v`.
 2. `startLine > endLine`, a line outside the file, or a span that does not
    cover whole statements of exactly one statement list (definition) wraps
    `ErrBadRange`. A span that covers zero statements wraps `ErrBadRange`.
+   Lines that hold no statement (blank lines, comments, the holder's
+   signature line, closing braces) do not matter; what matters is the set
+   of statements the span covers: they must all be members of one list,
+   the outermost one covered (a compound statement covers its nested lists
+   as part of itself), and no statement of that list may straddle the
+   span.
 3. The range wraps `ErrCannotExtract` when it contains: a `defer` (it would
    run at the wrong time); a labeled statement, `goto`, or a `break` or
-   `continue` whose target is outside the range; a `return` inside a
-   function literal is fine, a `return` of the frame is handled by rule 7;
-   a use of a type parameter of a generic holder; a declaration of a type.
-   The error message names the first offending statement's line.
+   `continue` whose target is outside the range; a declaration of a type;
+   a `return` of the frame positioned before the declaration of an output
+   (rule 7 could not return it). A `return` inside a function literal is
+   fine; a `return` of the frame is handled by rule 7. A generic holder (a
+   function with type parameters or a method of a generic type) wraps
+   `ErrCannotExtract` whatever the range contains. The error message
+   contains `line N` with the first offending statement's line (the
+   holder's line for a generic holder).
 4. The new function is declared at package level in the same file,
    immediately after the holder's declaration, with the holder's doc
    comment untouched. Its name is `newName`. It is a function, never a
    method, also when the holder is a method; a receiver the range uses is
    an ordinary input.
-5. Parameters are the inputs, in input order, with their declared types
-   printed in the file's qualification (an imported type keeps the file's
-   import name; the import is reused, the tool never adds one for a type
-   already imported). A pointer input stays a pointer. An input that the
+5. Parameters are the inputs, in input order, each written as its own
+   `name Type` group, with the declared type printed in the file's
+   qualification (an imported type keeps the file's import name; the
+   import is reused, the tool never adds one for a type already imported).
+   Results are unnamed. A pointer input stays a pointer. An input that the
    range assigns and that is also an output is passed by value and returned
    (rule 6), never turned into a pointer. An input that the range assigns
    and that is *not* an output (the assignment is dead after the range) is
@@ -112,7 +126,11 @@ logged as `refactor: ignoring package %s: %v`.
    range, `a, b = newName(x, y)` when every output was declared before it,
    and otherwise `ErrCannotExtract` ("outputs mix declared and assigned
    variables"), since Go has no statement that declares one and assigns the
-   other. A range with no outputs produces a bare call statement.
+   other; in the returned form of rule 7 the call site always declares, so
+   the mix is allowed there. A range with no outputs produces a bare call
+   statement. "Used after the range" is decided over the whole holder, so a
+   variable the range assigns inside a function literal and the holder
+   reads later is an output.
 7. A `return` statement of the frame inside the range (not inside a
    function literal) makes the new function return, after the outputs, a
    `bool` named `returned` and then the frame's results in order. Every
@@ -128,7 +146,13 @@ logged as `refactor: ignoring package %s: %v`.
    ```
    with `r0, r1` named after the frame's named results when it has them,
    else `r0`, `r1`, ... A frame with no results gets `returned` only and
-   `return`. When the range's last statement is a `return` and there are
+   `return`. When an output was declared before the range, the call site
+   still uses `:=`, which is valid only when every such output is declared
+   in the same statement list as the range; an output declared in an
+   enclosing block wraps `ErrCannotExtract` ("returned form would shadow").
+   A local named `returned`, or like an `rN` name the call site
+   introduces, that is in scope at the range wraps `ErrConflict`; the
+   frame's own named results are reused, not conflicts. When the range's last statement is a `return` and there are
    no outputs, the `returned` machinery is dropped: the new function
    returns the frame's results directly and the call site is `return
    newName(x, y)`.
@@ -141,15 +165,18 @@ logged as `refactor: ignoring package %s: %v`.
    holder. Blank lines inside the range are kept.
 10. Variables of the frame that the range shadows (a `:=` in the range of a
     name that exists before it) are declared in the new function the same
-    way; they are not inputs unless read before the shadowing declaration.
+    way and are not inputs. A name that is read before its shadowing
+    declaration in the range would be both a parameter and a redeclaration
+    in the new function, so it wraps `ErrCannotExtract`.
 11. With `All`, every match in the file's package, its test files and its
     external test package included, is replaced by a call with the match's
     own inputs as arguments and outputs as assignees, under rules 6 and 7
     applied to the match's own frame. A match is skipped, not an error,
     when its call site would differ in form from the original's (rule 6
-    declared versus assigned, rule 7 frame result types, a match in the
-    external test package when the new function is unexported is fine
-    since `p_test` cannot see it: skipped too). `Replaced` counts the
+    declared versus assigned, rule 7 frame result types). A match in the
+    external test package is replaced by the qualified call `p.NewName`
+    when `newName` is exported and skipped when it is not, since `p_test`
+    cannot see it. `Replaced` counts the
     ranges replaced, the original included. Without `All`, `Replaced` is
     1. A match never overlaps the extracted range or another match;
     overlapping candidates are skipped left to right.
@@ -173,12 +200,17 @@ mvc refactor extract -root DIR [-pkg P]... [-all] [-no-build] [-strict] [-json] 
 ```
 
 14. `FILE:START-END` is the file (absolute or relative to `-root`) and the
-    inclusive line span; `FILE:LINE` means one line; a malformed argument is
-    a usage error (exit 2). Exactly two positional arguments.
+    inclusive line span; `FILE:LINE` means one line; a malformed argument
+    (no colon, non numeric lines) is a usage error (exit 2). A reversed
+    span is well formed and reaches `Extract`, which rejects it. Exactly
+    two positional arguments.
 15. Text output prints `func NEWNAME(INPUTS) (OUTPUTS)` as a signature
     line using the names only (`func openAuction(ctx, r, response) (auction,
-    err)`), then `replaced N`, then the written files one per line.
-    With `-json` the `refactor.Extracted`.
+    err)`): `Inputs` comma separated inside the parentheses, then, when
+    `Outputs` is not empty, a space and `Outputs` comma separated inside
+    parentheses, nothing when empty (`returned` and frame results are not
+    shown). Then `replaced N`, then the written files one per line. With
+    `-json` the `refactor.Extracted`.
 16. Errors go to stderr as `mvc: ...` with exit 2, like the other refactor
     actions.
 

@@ -35,9 +35,22 @@ type workspace struct {
 // otherwise only a broken package the rewrite could miss or corrupt does: one declaring a symbol
 // in sourcePaths, one depending on those, or the destination package of a move.
 func load(ctx context.Context, root string, opts Options, sourcePaths []string, destinationPath string) (*workspace, error) {
-	absoluteRoot, err := checkRoot(root)
+	absoluteRoot, fileSet, loaded, err := loadPackages(ctx, root, opts)
 	if err != nil {
 		return nil, err
+	}
+	ignored, err := ignoredPackages(loaded, opts, sourcePaths, destinationPath)
+	if err != nil {
+		return nil, err
+	}
+	return newWorkspace(absoluteRoot, fileSet, loaded, ignored)
+}
+
+// loadPackages runs go/packages for the patterns of opts and applies the strict check.
+func loadPackages(ctx context.Context, root string, opts Options) (string, *token.FileSet, []*packages.Package, error) {
+	absoluteRoot, err := checkRoot(root)
+	if err != nil {
+		return "", nil, nil, err
 	}
 	patterns := opts.Patterns
 	if len(patterns) == 0 {
@@ -53,23 +66,25 @@ func load(ctx context.Context, root string, opts Options, sourcePaths []string, 
 	}
 	loaded, err := packages.Load(config, patterns...)
 	if err != nil {
-		return nil, fmt.Errorf("refactor: load packages: %w", err)
+		return "", nil, nil, fmt.Errorf("refactor: load packages: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return "", nil, nil, err
 	}
 	if opts.Strict {
 		// A broken package means type information is incomplete, so nothing may be rewritten.
 		for _, pkg := range loaded {
 			if brokenpkg.IsBroken(pkg) {
-				return nil, fmt.Errorf("refactor: package %s: %v", pkg.ID, pkg.Errors[0])
+				return "", nil, nil, fmt.Errorf("refactor: package %s: %v", pkg.ID, pkg.Errors[0])
 			}
 		}
 	}
-	ignored, err := ignoredPackages(loaded, opts, sourcePaths, destinationPath)
-	if err != nil {
-		return nil, err
-	}
+	return absoluteRoot, fileSet, loaded, nil
+}
+
+// newWorkspace keeps the loaded packages that are not ignored, without generated test mains.
+func newWorkspace(absoluteRoot string, fileSet *token.FileSet, loaded []*packages.Package, ignored map[*packages.Package]bool) (*workspace, error) {
+	var err error
 	result := &workspace{root: absoluteRoot, fileSet: fileSet, ignored: map[*types.Package]bool{}}
 	for _, pkg := range loaded {
 		// The generated test main lives in the build cache and only calls the test functions.

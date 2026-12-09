@@ -46,6 +46,20 @@ files. With -json the refactor.Extracted.` + refactorHelpSuffix,
 			setup: setupRefactorExtract,
 		},
 		{
+			name:     "remove-field",
+			synopsis: "-root DIR [-pkg P]... [-plan] [-no-build] [-strict] [-json] TYPE.FIELD",
+			help: `Deletes struct field TYPE.FIELD (written import/path.Type.Field) together
+with every write to it: the declaration, keyed and unkeyed literal elements,
+and assignment statements whose only target is the field. A read, a write
+with side effects, or a multi target assignment keeps the field and stops
+the removal. -plan prints every use as FILE:LINE:COL<TAB>ACTION<TAB>REASON<TAB>CONTEXT
+(ACTION delete-field, delete-element, delete-statement or keep; REASON read,
+impure or multi for keep) and writes nothing, exit 1 when any use is kept.
+Without -plan the written files are printed; when a use is kept the kept uses
+are printed in the -plan format, exit 1. With -json the refactor.FieldRemoval.` + refactorHelpSuffix,
+			setup: setupRefactorRemoveField,
+		},
+		{
 			name:     "demethodize",
 			synopsis: "-root DIR [-pkg P]... [-no-build] [-strict] [-json] TYPE.METHOD [NEWNAME]",
 			help: `Turns method TYPE.METHOD (written import/path.Type.Method) into a package
@@ -210,4 +224,14 @@ func parseLineSpan(arg string) (string, int, int, error) {
 		return "", 0, 0, usageErrorf("want numeric lines in %q", arg)
 	}
 	return file, startLine, endLine, nil
+}
+
+func setupRefactorRemoveField(flags *flag.FlagSet) func(context.Context, []string) error {
+	root, packages, noBuild, strict, asJSON := addRefactorFlags(flags)
+	plan := flags.Bool("plan", false, "list every use and its action, write nothing")
+	return func(ctx context.Context, args []string) error {
+		_, _, _, _, _, _ = root, packages, noBuild, strict, asJSON, plan
+		_, _ = refactor.PlanRemoveField, refactor.RemoveField
+		return usageErrorf("refactor remove-field: not implemented")
+	}
 }

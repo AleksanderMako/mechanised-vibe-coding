@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"github.com/AleksanderMako/mechanised-vibe-coding/duplicates"
 	"github.com/AleksanderMako/mechanised-vibe-coding/symbols"
 )
 
@@ -30,6 +31,17 @@ leaves out files with a "// Code generated ... DO NOT EDIT." header. With
 			help: `Lists the named types that satisfy interface IFACE, one per line as
 import/path.Name. With -json the []symbols.Symbol. ` + symbolArgHelp,
 			setup: setupSymbolsImpls,
+		},
+		{
+			name:     "dups",
+			synopsis: "-root DIR [-pkg P]... [-no-tests] [-min N] [-strict] [-json]",
+			help: `Lists statement sequences of at least N statements (default 3) that occur
+in two or more places. Local variable names do not matter; every other
+identifier must resolve to the same declaration. Prints one block per group:
+STATEMENTS<TAB>OCCURRENCES, then one indented FILE:START-END<TAB>FUNCTION line
+per occurrence, blocks separated by an empty line. Exit 1 when a group was
+found. With -json the []duplicates.Group.` + brokenPackageHelp,
+			setup: setupSymbolsDups,
 		},
 		{
 			name:     "tags",
@@ -164,5 +176,19 @@ func setupSymbolsTags(flags *flag.FlagSet) func(context.Context, []string) error
 			fmt.Printf("%s\t%s\t%s\n", field.Field, field.Type, field.Tag)
 		}
 		return nil
+	}
+}
+
+func setupSymbolsDups(flags *flag.FlagSet) func(context.Context, []string) error {
+	root := addRootFlag(flags)
+	packages := addPackagesFlag(flags)
+	noTests := flags.Bool("no-tests", false, "leave _test.go files out")
+	minStatements := flags.Int("min", 3, "shortest sequence reported, in statements `N`")
+	strict := addStrictFlag(flags)
+	asJSON := addJSONFlag(flags)
+	return func(ctx context.Context, args []string) error {
+		_, _, _, _, _, _ = root, packages, noTests, minStatements, strict, asJSON
+		_ = duplicates.Find
+		return fmt.Errorf("symbols dups: not implemented")
 	}
 }

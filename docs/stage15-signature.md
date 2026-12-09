@@ -67,8 +67,9 @@ Both:
    A method of a generic type, a generic function, wraps
    `ErrUnsupportedUse`.
 2. Any value use of the function wraps `ErrUnsupportedUse` and the error
-   names the first one as `FILE:LINE:COL`, since a function value has a
-   fixed type that the change would break. A call whose argument list is
+   names the first one (by file, then offset) as `FILE:LINE:COL` with the
+   absolute file path, since a function value has a fixed type that the
+   change would break. A call whose argument list is
    a single multi value call (`f(g())`) wraps `ErrUnsupportedUse` the same
    way.
 3. A method that implements an interface method of a loaded package, in
@@ -78,12 +79,15 @@ Both:
 
 `AddParameter`:
 
-5. `param.Name` must be a valid identifier that is not a keyword, not `_`
-   is allowed; an invalid name wraps `ErrBadName`. A parameter or named
-   result of that name already present wraps `ErrConflict`, as does a
-   package level declaration of that name in the function's package
-   (shadowing it inside the body would change meaning) when the body
-   references that declaration.
+5. `param.Name` must be a valid identifier that is not a keyword; `_` is
+   allowed and skips the conflict checks; an invalid name wraps
+   `ErrBadName`. `ErrConflict` is wrapped when the name is already
+   declared in the function's own scope (a parameter, named result,
+   receiver or a top level local of the body), or when the body uses an
+   outer declaration of that name that the parameter would shadow (a
+   package level declaration, an import name of the file, or a universe
+   name such as `len`). Adding a named parameter to a function whose
+   parameters are unnamed (`func f(int)`) is an ordinary error.
 6. `param.Type` must parse as a type expression (`parser.ParseExpr` and
    the result is a type form); a parse failure is an ordinary error. The
    text is inserted verbatim into the parameter list. Identifiers in it

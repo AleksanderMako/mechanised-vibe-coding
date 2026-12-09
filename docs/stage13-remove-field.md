@@ -25,8 +25,8 @@ types and one sentinel; `cmd/mvc` gains an action.
   the struct (which has no identifier; it is still a use, positioned at the
   element).
 - An expression is **pure** when it contains no call expression (a
-  conversion `T(x)` counts as pure), no channel receive, and no function
-  literal. Purity matters because a deleted statement must not have had
+  conversion `T(x)` counts as pure; a builtin call such as `len(s)` does
+  not), no channel receive, and no function literal. Purity matters because a deleted statement must not have had
   side effects.
 - The **action** of a use is one of:
   - `delete-field`: the declaration itself;
@@ -83,7 +83,11 @@ loads the same way but never writes or builds.
 1. `field` must resolve to a struct field as defined; anything else wraps
    `symbols.ErrNotFound` when it does not exist and `ErrUnsupportedUse`
    when it exists but is not a removable field (embedded field, field of a
-   local or anonymous struct, a method, a package level variable).
+   local or anonymous struct, a method, a package level variable). A field
+   of a struct reached through a package level alias (`type T = struct{...}`)
+   is accepted. A field declared in a package outside the loaded patterns
+   is an ordinary error. `Reference.Symbol` on every use is `field` as
+   given, also for a promoted use.
 2. `Uses` holds the declaration first within its file position order (it
    is a use with `Action` `delete-field`, `Kind` `value`, `Context` the
    declaration line) and every other use found as `symbols.References`
@@ -92,8 +96,7 @@ loads the same way but never writes or builds.
    `Column`. The slice is empty only when the field has no uses, which
    cannot happen since the declaration counts.
 3. A declaration line that names several fields (`A, B int`) loses only
-   the removed name; when the removed name is the last one the whole line
-   goes. The field's doc comment and line comment go with it.
+   the removed name and its comma; a spec with a single name goes whole. The field's doc comment and line comment go with it.
 4. A keyed literal element is deleted with its trailing comma or, when it
    is the last element on a single line literal, the comma before it, so
    the literal stays well formed; the following formatting pass (stage 4
@@ -139,7 +142,8 @@ mvc refactor remove-field -root DIR [-pkg P]... [-plan] [-no-build] [-strict] [-
 12. Without `-plan` the action calls `RemoveField`. On success it prints
     the written files one per line (exit 0), with `-json` the
     `refactor.FieldRemoval`. On `ErrFieldRead` it prints the kept uses in
-    the `-plan` line format on stdout, the error on stderr as `mvc: ...`,
+    the `-plan` line format on stdout (with `-json` the full
+    `refactor.FieldRemoval` instead), the error on stderr as `mvc: ...`,
     exit 1. Any other error exits 2 as the other refactor actions do.
 
 ## Out of scope

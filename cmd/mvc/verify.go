@@ -38,6 +38,19 @@ With -json a JSON array of strings.`,
 			setup: setupVerifyChanged,
 		},
 		{
+			name:     "affected",
+			synopsis: "-root DIR [-base REV] [-pkg P]... [-race] [-run] [-json]",
+			help: `Lists the top level declarations whose text changed in the working tree
+against REV (default HEAD), as changed<TAB>import/path.Name or
+deleted<TAB>import/path.Name, then every test function that reaches one of
+them through identifier references, as test<TAB>./dir<TAB>TestName<TAB>REACHES.
+Reachability is static: a call through an interface method is not followed.
+-run runs exactly those tests per package with go test -run and prints
+tests<TAB>OK|FAIL<TAB>N, then the go test output when a run failed, exit 1.
+With -json the verify.AffectedReport.`,
+			setup: setupVerifyAffected,
+		},
+		{
 			name:     "vendor",
 			synopsis: "-root DIR",
 			help: `Runs go mod vendor when vendor/ drifted from the module graph.
@@ -198,5 +211,19 @@ func setupVerifyVendor(flags *flag.FlagSet) func(context.Context, []string) erro
 			fmt.Println("unchanged")
 		}
 		return nil
+	}
+}
+
+func setupVerifyAffected(flags *flag.FlagSet) func(context.Context, []string) error {
+	root := addRootFlag(flags)
+	base := flags.String("base", "", "git revision `REV` to compare against; empty means HEAD")
+	packages := addPackagesFlag(flags)
+	race := flags.Bool("race", false, "pass -race to go test")
+	run := flags.Bool("run", false, "run the affected tests")
+	asJSON := addJSONFlag(flags)
+	return func(ctx context.Context, args []string) error {
+		_, _, _, _, _, _ = root, base, packages, race, run, asJSON
+		_ = verify.Affected
+		return usageErrorf("verify affected: not implemented")
 	}
 }

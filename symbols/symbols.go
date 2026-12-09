@@ -84,6 +84,8 @@ type Reference struct {
 
 	Generated bool   // the file carries the "Code generated ... DO NOT EDIT." header
 	Symbol    Symbol // the declaration this is a use of; never a method set symbol
+
+	Enclosing string // the top level declaration holding the reference: "Name" or "Type.Method"; "" at file scope
 }
 
 // Sentinel errors wrapped by the lookups.

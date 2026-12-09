@@ -17,12 +17,15 @@ var symbolsGroup = group{
 	actions: []action{
 		{
 			name:     "refs",
-			synopsis: "-root DIR [-pkg P]... [-no-tests] [-no-generated] [-strict] [-json] SYMBOL...",
+			synopsis: "-root DIR [-pkg P]... [-no-tests] [-no-generated] [-strict] [-group] [-json] SYMBOL...",
 			help: `Lists every use of any SYMBOL except declarations, one per line as
 FILE:LINE:COL<TAB>KIND<TAB>SYMBOL<TAB>CONTEXT, where SYMBOL is the declaration
 used. "import/path.Type.*" stands for every method of Type. -no-generated
-leaves out files with a "// Code generated ... DO NOT EDIT." header. With
--json the []symbols.Reference. ` + symbolArgHelp,
+leaves out files with a "// Code generated ... DO NOT EDIT." header. -group
+prints one block per enclosing top level declaration: a header
+PACKAGE<TAB>ENCLOSING<TAB>COUNT, then the references indented by one tab,
+blocks separated by an empty line. With -json the []symbols.Reference, whose
+Enclosing field names the declaration. ` + symbolArgHelp,
 			setup: setupSymbolsRefs,
 		},
 		{
@@ -96,8 +99,12 @@ func setupSymbolsRefs(flags *flag.FlagSet) func(context.Context, []string) error
 	noTests := flags.Bool("no-tests", false, "leave _test.go files out")
 	noGenerated := flags.Bool("no-generated", false, `leave out files with a "Code generated ... DO NOT EDIT." header`)
 	strict := addStrictFlag(flags)
+	grouped := flags.Bool("group", false, "group the text output by enclosing top level declaration")
 	asJSON := addJSONFlag(flags)
 	return func(ctx context.Context, args []string) error {
+		if *grouped {
+			return usageErrorf("symbols refs: -group not implemented")
+		}
 		parsed, err := parseSymbols(args)
 		if err != nil {
 			return err

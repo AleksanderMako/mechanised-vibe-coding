@@ -99,9 +99,8 @@ logged as `refactor: ignoring package %s: %v`.
    span.
 3. The range wraps `ErrCannotExtract` when it contains: a `defer` (it would
    run at the wrong time); a labeled statement, `goto`, or a `break` or
-   `continue` whose target is outside the range; a declaration of a type;
-   a `return` of the frame positioned before the declaration of an output
-   (rule 7 could not return it). A `return` inside a function literal is
+   `continue` whose target is outside the range; a declaration of a type.
+   A `return` inside a function literal is
    fine; a `return` of the frame is handled by rule 7. A generic holder (a
    function with type parameters or a method of a generic type) wraps
    `ErrCannotExtract` whatever the range contains. The error message
@@ -135,8 +134,11 @@ logged as `refactor: ignoring package %s: %v`.
    function literal) makes the new function return, after the outputs, a
    `bool` named `returned` and then the frame's results in order. Every
    `return` in the range becomes `return <outputs' current values>, true,
-   <its values>`; a bare `return` of a frame with named results uses the
-   result names. The end of the new function returns the outputs, `false`
+   <its values>`, where an output whose declaration comes after that
+   `return` in the range (the usual `x, err := f(); if err != nil { return
+   nil, err }; y := g(x)` shape, returning before `y` exists) contributes
+   the zero value of its type instead; a bare `return` of a frame with
+   named results uses the result names. The end of the new function returns the outputs, `false`
    and the zero value of each frame result. The call site becomes
    ```go
    a, b, returned, r0, r1 := newName(x, y)

@@ -27,9 +27,14 @@ options type, one result type and two sentinels; `cmd/mvc` gains an action.
 - The **inputs** of a range are the locals declared before the range (in
   the frame or an enclosing block, parameters, results and receiver
   included) that the range reads or writes, in order of first occurrence
-  in the source text of the range (the left hand side of an assignment
-  comes before its right hand side). A local that the range writes before
-  reading is still an input.
+  in the source text of the range. A local that the range writes before
+  any read of it in the range is dead on entry and is not an input (a
+  named result `err` that the range's first statement assigns, or a
+  variable the range fully reassigns, is not passed in); such a local is
+  an output under the next definition when it is used after the range.
+  A read inside a loop body in the range counts as a read before the
+  write when the write is in the same loop, since a later iteration reads
+  what an earlier one wrote.
 - The **outputs** of a range are the locals that are either declared in the
   range or assigned in the range, and used after the range in the frame
   (any later statement of the same list, or of an enclosing list, or a

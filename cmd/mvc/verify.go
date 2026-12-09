@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/AleksanderMako/mechanised-vibe-coding/verify"
@@ -222,8 +223,61 @@ func setupVerifyAffected(flags *flag.FlagSet) func(context.Context, []string) er
 	run := flags.Bool("run", false, "run the affected tests")
 	asJSON := addJSONFlag(flags)
 	return func(ctx context.Context, args []string) error {
-		_, _, _, _, _, _ = root, base, packages, race, run, asJSON
-		_ = verify.Affected
-		return usageErrorf("verify affected: not implemented")
+		if len(args) != 0 {
+			return usageErrorf("unexpected arguments: %v", args)
+		}
+		absolute, err := absRoot(*root)
+		if err != nil {
+			return err
+		}
+		report, err := verify.Affected(ctx, verify.AffectedOptions{
+			Root:     absolute,
+			Base:     *base,
+			Patterns: *packages,
+			Race:     *race,
+			Run:      *run,
+		})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			if err := printJSON(report); err != nil {
+				return err
+			}
+		} else {
+			printAffected(report, *run)
+		}
+		if *run && !report.OK {
+			return errNegative
+		}
+		return nil
+	}
+}
+
+// printAffected prints the changed declarations, the affected tests and, after a run, its outcome.
+func printAffected(report verify.AffectedReport, ran bool) {
+	for _, changed := range report.Changed {
+		kind := "changed"
+		if changed.Deleted {
+			kind = "deleted"
+		}
+		fmt.Printf("%s\t%s.%s\n", kind, changed.Package, changed.Name)
+	}
+	for _, test := range report.Tests {
+		fmt.Printf("test\t%s\t%s\t%s\n", test.Package, test.Name, strings.Join(test.Reaches, ","))
+	}
+	if !ran {
+		return
+	}
+	status, count := "OK", 0
+	if !report.OK {
+		status = "FAIL"
+	}
+	if report.Ran {
+		count = len(report.Tests)
+	}
+	fmt.Printf("tests\t%s\t%d\n", status, count)
+	if !report.OK {
+		printVerbatim(report.Output)
 	}
 }

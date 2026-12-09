@@ -89,13 +89,21 @@ func Affected(ctx context.Context, opts AffectedOptions) (AffectedReport, error)
    ordinary error naming it.
 2. Changed declarations are found by parsing the working tree file and the
    base file (`git show BASE:path`) with `go/parser`, matching
-   declarations by name (and receiver type for methods), and comparing
-   the source text of each declaration with doc comments stripped and
-   whitespace normalised by `go/printer`. A file that does not parse at
+   declarations by name (and receiver type for methods) within the
+   package directory, so a declaration moved between files of one package
+   is changed only if its text changed, and comparing the text of each
+   declaration printed by `go/printer` with its doc comment and trailing
+   line comment left out and the comments inside it kept, so an edit to a
+   comment inside a body counts, spacing inside a line does not, and a
+   blank line added between statements does. Every name of a multi name
+   spec is its own declaration, all changed when the spec text differs. A file that does not parse at
    the base or in the working tree is an ordinary error naming it.
 3. Reachability uses full type information of the loaded packages
-   (`Patterns`, tests included); packages outside `Patterns` cannot
-   contribute tests. Broken packages are an ordinary error: a wrong
+   (`Patterns`, tests included); packages outside `Patterns` contribute
+   neither tests nor edges, so a path that runs through an unloaded
+   package is not seen. Only functions, methods, variables and constants
+   pass reachability on; a type is reached but its methods and fields are
+   not followed from it. Broken packages are an ordinary error: a wrong
    answer here is worse than none.
 4. `Tests` holds every test function of the loaded packages that reaches
    at least one changed declaration, with `Reaches` listing them.

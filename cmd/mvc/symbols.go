@@ -102,9 +102,6 @@ func setupSymbolsRefs(flags *flag.FlagSet) func(context.Context, []string) error
 	grouped := flags.Bool("group", false, "group the text output by enclosing top level declaration")
 	asJSON := addJSONFlag(flags)
 	return func(ctx context.Context, args []string) error {
-		if *grouped {
-			return usageErrorf("symbols refs: -group not implemented")
-		}
 		parsed, err := parseSymbols(args)
 		if err != nil {
 			return err
@@ -121,11 +118,50 @@ func setupSymbolsRefs(flags *flag.FlagSet) func(context.Context, []string) error
 		if *asJSON {
 			return printJSON(references)
 		}
+		if *grouped {
+			printReferenceGroups(references)
+			return nil
+		}
 		for _, ref := range references {
-			fmt.Printf("%s:%d:%d\t%s\t%s\t%s\n", ref.File, ref.Line, ref.Column, ref.Kind, ref.Symbol.String(), ref.Context)
+			printReference("", ref)
 		}
 		return nil
 	}
+}
+
+// printReference writes one reference in the refs line format, after prefix.
+func printReference(prefix string, ref symbols.Reference) {
+	fmt.Printf("%s%s:%d:%d\t%s\t%s\t%s\n", prefix, ref.File, ref.Line, ref.Column, ref.Kind, ref.Symbol.String(), ref.Context)
+}
+
+// printReferenceGroups writes one block per enclosing declaration (stage 14 rule 4).
+// A declaration's references are one contiguous run of the sorted list, so a run of equal
+// package, file and Enclosing is one block; the file is compared too because "" and init
+// can name a different declaration in each file.
+func printReferenceGroups(references []symbols.Reference) {
+	for start := 0; start < len(references); {
+		end := start + 1
+		for end < len(references) && sameDeclaration(references[start], references[end]) {
+			end++
+		}
+		if start > 0 {
+			fmt.Println()
+		}
+		enclosing := references[start].Enclosing
+		if enclosing == "" {
+			enclosing = "-"
+		}
+		fmt.Printf("%s\t%s\t%d\n", references[start].Package, enclosing, end-start)
+		for _, ref := range references[start:end] {
+			printReference("\t", ref)
+		}
+		start = end
+	}
+}
+
+// sameDeclaration reports whether two neighbouring references sit in the same declaration.
+func sameDeclaration(a, b symbols.Reference) bool {
+	return a.Package == b.Package && a.File == b.File && a.Enclosing == b.Enclosing
 }
 
 func setupSymbolsImpls(flags *flag.FlagSet) func(context.Context, []string) error {
